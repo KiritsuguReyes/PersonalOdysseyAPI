@@ -36,17 +36,20 @@ public class TokenClaims
             new(AuthClaimTypes.SessionType, sesionType)
         };
 
-        if (usuario.ClienteUsuario != null)
+        // Solo el perfil que corresponde al tipo de cuenta; un perfil eliminado no genera claims
+        var cliente = usuario.ClienteUsuario;
+        if (usuario.TipoUsuario.Codigo == CodigosCuenta.TipoCliente && cliente is { Eliminado: false })
         {
-            claims.Add(new Claim(AuthClaimTypes.ClienteId, usuario.ClienteUsuario.Id.ToString()));
-            claims.Add(new Claim(AuthClaimTypes.Nombre, usuario.ClienteUsuario.Nombre));
+            claims.Add(new Claim(AuthClaimTypes.ClienteId, cliente.Id.ToString()));
+            claims.Add(new Claim(AuthClaimTypes.Nombre, cliente.Nombre));
         }
 
-        if (usuario.EmpleadoUsuario != null)
+        var empleado = usuario.EmpleadoUsuario;
+        if (usuario.TipoUsuario.Codigo == CodigosCuenta.TipoEmpleado && empleado is { Eliminado: false })
         {
-            claims.Add(new Claim(AuthClaimTypes.EmpleadoId, usuario.EmpleadoUsuario.Id.ToString()));
-            claims.Add(new Claim(AuthClaimTypes.Nombre, usuario.EmpleadoUsuario.Nombre));
-            claims.Add(new Claim(AuthClaimTypes.Rol, usuario.EmpleadoUsuario.Rol.Codigo));
+            claims.Add(new Claim(AuthClaimTypes.EmpleadoId, empleado.Id.ToString()));
+            claims.Add(new Claim(AuthClaimTypes.Nombre, empleado.Nombre));
+            claims.Add(new Claim(AuthClaimTypes.Rol, empleado.Rol.Codigo));
         }
 
         return claims;
