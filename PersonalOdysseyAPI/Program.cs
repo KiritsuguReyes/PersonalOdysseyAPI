@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Npgsql;
+using PersonalOdysseyAPI.Background;
 using PersonalOdysseyAPI.DB.PersonalOdysseyEntities;
 using PersonalOdysseyAPI.Interceptors;
 using PersonalOdysseyAPI.Models;
@@ -89,6 +90,9 @@ builder.Services.ConfigureHttpJsonOptions(x =>
     x.SerializerOptions.PropertyNamingPolicy = null;
     x.SerializerOptions.Converters.Add(new FechaHondurasJsonConverter());
 });
+
+// 7. Tarea de vencimiento dentro del proceso
+builder.Services.AddHostedService<VencimientoReservasJob>();
 
 // 8. OpenAPI + esquema Bearer aplicado a las operaciones protegidas
 builder.Services.AddOpenApi(options =>
