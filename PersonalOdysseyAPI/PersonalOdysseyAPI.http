@@ -1,0 +1,11 @@
+@PersonalOdysseyAPI_HostAddress = http://localhost:5206
+
+GET {{PersonalOdysseyAPI_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{PersonalOdysseyAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
