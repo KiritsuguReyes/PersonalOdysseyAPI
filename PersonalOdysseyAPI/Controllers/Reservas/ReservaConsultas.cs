@@ -27,7 +27,7 @@ public static class ReservaConsultas
             Salida = r.Salida,
             Viajeros = r.Viajeros,
             PrecioFinalPersona = r.PrecioFinalPersona ?? 0,
-            TotalAPagar = i != null ? i.TotalAPagar ?? 0 : 0,
+            TotalAPagar = i.TotalAPagar ?? 0,
             VenceEn = r.VenceEn,
             FechaSolicitud = r.FechaCreacion
         };

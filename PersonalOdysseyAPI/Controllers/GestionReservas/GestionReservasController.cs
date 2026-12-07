@@ -81,7 +81,7 @@ public class GestionReservasController : ControllerBase
                     Entrada = r.Entrada,
                     Salida = r.Salida,
                     Viajeros = r.Viajeros,
-                    TotalAPagar = i != null ? i.TotalAPagar ?? 0 : 0,
+                    TotalAPagar = i.TotalAPagar ?? 0,
                     VenceEn = r.VenceEn,
                     FechaSolicitud = r.FechaCreacion,
                     HotelConfirmado = r.HotelConfirmadoEn != null,
