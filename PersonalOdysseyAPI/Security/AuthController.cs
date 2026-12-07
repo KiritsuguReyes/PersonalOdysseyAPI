@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PersonalOdysseyAPI.DB.PersonalOdysseyEntities;
+using PersonalOdysseyAPI.Models;
+using PersonalOdysseyAPI.Reglas;
 using PersonalOdysseyAPI.Security.DTO;
 using PersonalOdysseyAPI.Security.Environments;
 using PersonalOdysseyAPI.Security.Helpers;
@@ -45,7 +47,7 @@ public class AuthController : ControllerBase
     [HttpPost("token")]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(AuthClaimsResponseDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> SignIn([FromForm] AuthTokenRequestDto request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Token([FromForm] AuthTokenRequestDto request, CancellationToken cancellationToken)
     {
         if (request.GrantType == GrantPassword)
             return await IniciarSesion(request, cancellationToken);
@@ -77,6 +79,171 @@ public class AuthController : ControllerBase
             Claims = claims,
             Expirate = expirate
         });
+    }
+
+    /// <summary>
+    /// Crea una cuenta de cliente con su perfil (categoría Normal) en una sola transacción.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("api/auth/registro")]
+    [ProducesResponseType<ApiResponse<PerfilDto>>(StatusCodes.Status201Created)]
+    public async Task<IActionResult> RegistrarCliente(RegistroClienteDto modelo, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ApiResponse.ValidationError(ModelState));
+
+        var correo = modelo.Correo.Trim().ToLowerInvariant();
+        if (await _db.Usuarios.AnyAsync(x => x.Correo.ToLower() == correo, ct))
+            return Conflict(ApiResponse.Error("El correo ya está registrado", "CORREO_REGISTRADO"));
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            var usuario = new Usuario
+            {
+                Correo = correo,
+                ContrasenaHash = _passwordValidate.Hash(modelo.Contrasena),
+                TipoUsuarioId = await _db.IdCatalogoAsync<TiposUsuario>(CodigosCuenta.TipoCliente, ct),
+                Activo = true
+            };
+
+            var cliente = new Cliente
+            {
+                Usuario = usuario,
+                Nombre = modelo.Nombre.Trim(),
+                Telefono = ReservaReglas.Limpiar(modelo.Telefono),
+                CategoriaClienteId = await _db.IdCatalogoAsync<CategoriasCliente>(CategoriasClienteCodigo.Normal, ct)
+            };
+
+            _db.Clientes.Add(cliente);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+
+            var perfil = await ConsultarPerfilAsync(usuario.Id, ct);
+            return Created("/api/auth/me", ApiResponse<PerfilDto>.Ok(perfil!, "Cuenta creada"));
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Devuelve la cuenta y el perfil autenticados, con los permisos para armar el menú.
+    /// </summary>
+    [Authorize]
+    [HttpGet("api/auth/me")]
+    [ProducesResponseType<ApiResponse<PerfilDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ObtenerMiPerfil(CancellationToken ct)
+    {
+        var perfil = await ConsultarPerfilAsync(User.UsuarioId(), ct);
+        if (perfil is null)
+            return NotFound(ApiResponse.Error("Cuenta no encontrada", "CUENTA_NO_ENCONTRADA"));
+
+        return Ok(ApiResponse<PerfilDto>.Ok(perfil));
+    }
+
+    /// <summary>
+    /// Actualiza nombre o teléfono del perfil propio.
+    /// </summary>
+    [Authorize]
+    [HttpPatch("api/auth/me")]
+    [ProducesResponseType<ApiResponse<PerfilDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ActualizarMiPerfil(ActualizarPerfilDto modelo, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ApiResponse.ValidationError(ModelState));
+
+        if (modelo.Nombre is not null && string.IsNullOrWhiteSpace(modelo.Nombre))
+            return BadRequest(ApiResponse.Error("El nombre no puede quedar vacío", "NOMBRE_REQUERIDO"));
+
+        var usuarioId = User.UsuarioId();
+        var cliente = await _db.Clientes.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && !x.Eliminado, ct);
+        var empleado = cliente is null
+            ? await _db.Empleados.FirstOrDefaultAsync(x => x.UsuarioId == usuarioId && !x.Eliminado, ct)
+            : null;
+
+        if (cliente is null && empleado is null)
+            return NotFound(ApiResponse.Error("Perfil no encontrado", "PERFIL_NO_ENCONTRADO"));
+
+        var nombre = ReservaReglas.Limpiar(modelo.Nombre);
+        var telefono = modelo.Telefono is null ? null : ReservaReglas.Limpiar(modelo.Telefono);
+
+        if (cliente is not null)
+        {
+            if (nombre is not null) cliente.Nombre = nombre;
+            if (modelo.Telefono is not null) cliente.Telefono = telefono;
+        }
+        else
+        {
+            if (nombre is not null) empleado!.Nombre = nombre;
+            if (modelo.Telefono is not null) empleado!.Telefono = telefono;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        return Ok(ApiResponse<PerfilDto>.Ok((await ConsultarPerfilAsync(usuarioId, ct))!, "Perfil actualizado"));
+    }
+
+    /// <summary>
+    /// Cambia la contraseña propia. Los tokens vigentes siguen sirviendo hasta vencer; iniciá sesión de nuevo.
+    /// </summary>
+    [Authorize]
+    [HttpPut("api/auth/me/contrasena")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> CambiarContrasena(CambiarContrasenaDto modelo, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ApiResponse.ValidationError(ModelState));
+
+        var usuarioId = User.UsuarioId();
+        var usuario = await _db.Usuarios.FirstOrDefaultAsync(x => x.Id == usuarioId && x.Activo && !x.Eliminado, ct);
+        if (usuario is null)
+            return NotFound(ApiResponse.Error("Cuenta no encontrada", "CUENTA_NO_ENCONTRADA"));
+
+        if (!_passwordValidate.IsValid(modelo.ContrasenaActual, usuario.ContrasenaHash))
+            return BadRequest(ApiResponse.Error("La contraseña actual es incorrecta", "CONTRASENA_INCORRECTA"));
+
+        if (modelo.ContrasenaActual == modelo.ContrasenaNueva)
+            return BadRequest(ApiResponse.Error("La contraseña nueva debe ser distinta de la actual", "CONTRASENA_REPETIDA"));
+
+        usuario.ContrasenaHash = _passwordValidate.Hash(modelo.ContrasenaNueva);
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private async Task<PerfilDto?> ConsultarPerfilAsync(int usuarioId, CancellationToken ct)
+    {
+        var perfil = await _db.Usuarios.AsNoTracking()
+            .Where(x => x.Id == usuarioId && !x.Eliminado)
+            .Select(x => new PerfilDto
+            {
+                UsuarioId = x.Id,
+                Correo = x.Correo,
+                TipoUsuario = x.TipoUsuario.Codigo,
+                Nombre = x.ClienteUsuario != null && !x.ClienteUsuario.Eliminado ? x.ClienteUsuario.Nombre
+                    : x.EmpleadoUsuario != null && !x.EmpleadoUsuario.Eliminado ? x.EmpleadoUsuario.Nombre : string.Empty,
+                Telefono = x.ClienteUsuario != null && !x.ClienteUsuario.Eliminado ? x.ClienteUsuario.Telefono
+                    : x.EmpleadoUsuario != null && !x.EmpleadoUsuario.Eliminado ? x.EmpleadoUsuario.Telefono : null,
+                ClienteId = x.ClienteUsuario != null && !x.ClienteUsuario.Eliminado ? x.ClienteUsuario.Id : null,
+                Categoria = x.ClienteUsuario != null && !x.ClienteUsuario.Eliminado ? x.ClienteUsuario.CategoriaCliente.Nombre : null,
+                EmpleadoId = x.EmpleadoUsuario != null && !x.EmpleadoUsuario.Eliminado ? x.EmpleadoUsuario.Id : null,
+                Rol = x.EmpleadoUsuario != null && !x.EmpleadoUsuario.Eliminado ? x.EmpleadoUsuario.Rol.Codigo : null,
+                RolNombre = x.EmpleadoUsuario != null && !x.EmpleadoUsuario.Eliminado ? x.EmpleadoUsuario.Rol.Nombre : null
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (perfil is null)
+            return null;
+
+        if (perfil.ClienteId is not null)
+            perfil.Permisos.Add("cliente");
+        if (perfil.Rol is CodigosCuenta.RolAgenteReservas or CodigosCuenta.RolAdministrador)
+            perfil.Permisos.Add("personal");
+        if (perfil.Rol == CodigosCuenta.RolAdministrador)
+            perfil.Permisos.Add("admin");
+
+        return perfil;
     }
 
     private async Task<IActionResult> IniciarSesion(AuthTokenRequestDto request, CancellationToken cancellationToken)
