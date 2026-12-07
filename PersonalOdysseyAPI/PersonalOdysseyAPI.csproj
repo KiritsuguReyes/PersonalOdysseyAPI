@@ -4,6 +4,9 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Los comentarios /// de acciones y DTO se publican en OpenAPI y Scalar -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
     <UserSecretsId>d1e41660-a108-41db-96c4-906ba3991b96</UserSecretsId>
   </PropertyGroup>
 
