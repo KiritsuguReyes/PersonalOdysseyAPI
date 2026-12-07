@@ -38,8 +38,8 @@ public static class ReservaReglas
 
         foreach (var uso in lista.OrderBy(x => x.HotelId).ThenBy(x => x.Entrada))
         {
-            var entrada = uso.Entrada.Date;
-            var salida = uso.Salida.Date;
+            var entrada = HoraHonduras.ParametroSql("entrada", uso.Entrada.Date);
+            var salida = HoraHonduras.ParametroSql("salida", uso.Salida.Date);
             var noches = await db.DisponibilidadHotels.FromSql(
                 $"""
                 SELECT * FROM personal_odyssey_catalogo.disponibilidad_hotel

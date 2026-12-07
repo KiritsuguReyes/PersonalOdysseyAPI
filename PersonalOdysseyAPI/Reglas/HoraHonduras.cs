@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace PersonalOdysseyAPI.Reglas;
 
@@ -30,6 +32,13 @@ public static class HoraHonduras
     }
 
     public static DateTime? Normalizar(DateTime? fecha) => fecha is null ? null : Normalizar(fecha.Value);
+
+    /// <summary>
+    /// Parámetro para SQL escrito a mano (FromSql). Npgsql infiere timestamptz para un DateTime y rechaza
+    /// las fechas sin zona; las columnas son timestamp sin zona, así que el tipo se declara explícito.
+    /// </summary>
+    public static NpgsqlParameter ParametroSql(string nombre, DateTime fecha) =>
+        new(nombre, NpgsqlDbType.Timestamp) { Value = DateTime.SpecifyKind(Normalizar(fecha), DateTimeKind.Unspecified) };
 
     private static TimeZoneInfo BuscarZona()
     {

@@ -97,7 +97,7 @@ public class CuposHotelController : ControllerBase
             var existentes = await _db.DisponibilidadHotels.FromSql(
                 $"""
                 SELECT * FROM personal_odyssey_catalogo.disponibilidad_hotel
-                WHERE hotel_id = {hotelId} AND noche >= {desde} AND noche < {limite}
+                WHERE hotel_id = {hotelId} AND noche >= {HoraHonduras.ParametroSql("desde", desde)} AND noche < {HoraHonduras.ParametroSql("limite", limite)}
                 ORDER BY noche FOR UPDATE
                 """).ToListAsync(ct);
             var porNoche = existentes.ToDictionary(x => x.Noche.Date);
